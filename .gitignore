@@ -1,0 +1,51 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments and packaging
+.venv/
+venv/
+env/
+ENV/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Editors and OS files
+.idea/
+.vscode/
+.history/
+.DS_Store
+Thumbs.db
+
+# Local datasets and experiment inputs
+/01_SynPerData/
+/02_SynPanData/
+/03_QUTCarparkData/
+/flight_cycle9_groundtruth/
+/mydata/
+/mydata_mov*/
+/pca_try/
+/try/
+/try_vgg16/
+
+# Generated visualizations and exported videos
+/visualization_results/
+/visualization_results_*/
+/visual_video*.avi
+/*.mov
+/*.mp4
+/*.avi
+/*.zip
+
+# Generated analysis artifacts
+/match_scores.csv
+/datasets/exp_map_coords.txt
+/datasets/odo_map_coords.txt
