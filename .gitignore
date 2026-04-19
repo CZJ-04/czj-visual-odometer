@@ -35,6 +35,7 @@ Thumbs.db
 /pca_try/
 /try/
 /try_vgg16/
+/runs/
 
 # Generated visualizations and exported videos
 /visualization_results/

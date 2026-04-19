@@ -1,69 +1,110 @@
+from __future__ import annotations
 
+import argparse
+from pathlib import Path
+import re
 
 import neuroSLAM
 
-import matplotlib.pyplot as plt
-import os
-import numpy as np
+
+DATASET_PRESETS = {
+    "syn_01": "01_SynPerData",
+    "real_mov9": "mydata_mov9",
+}
 
 
-def load_image(image_path):
-    img_list = []
-    for img_name in os.listdir(image_path):
-        img_list.append(image_path + img_name)
-    return img_list
+def natural_key(path: Path):
+    parts = re.split(r"(\d+)", path.name)
+    return [int(part) if part.isdigit() else part.lower() for part in parts]
+
+
+def load_images(dataset_dir: Path, max_frames=None):
+    image_paths = [
+        path for path in sorted(dataset_dir.iterdir(), key=natural_key)
+        if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".bmp"}
+    ]
+    if max_frames is not None:
+        image_paths = image_paths[:max_frames]
+    return [str(path) for path in image_paths]
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="NeuroSLAM unified runner")
+    parser.add_argument("--dataset-preset",
+                        choices=sorted(DATASET_PRESETS.keys()),
+                        default="syn_01")
+    parser.add_argument("--max-frames", type=int, default=None)
+    parser.add_argument("--loop-check-interval", type=int, default=5)
+    parser.add_argument("--recent-exclusion", type=int, default=50)
+    parser.add_argument("--top-k-candidates", type=int, default=20)
+    parser.add_argument("--save-dir", type=str, default=None)
+    parser.add_argument("--keyframe-match-threshold", type=float, default=0.28)
+    parser.add_argument("--loop-match-threshold", type=float, default=0.18)
+    parser.add_argument("--min-keyframe-translation", type=float, default=0.08)
+    parser.add_argument("--min-keyframe-height", type=float, default=0.03)
+    parser.add_argument("--keyframe-motion-multiplier",
+                        type=float,
+                        default=4.5)
+    parser.add_argument("--keyframe-yaw-deg-threshold",
+                        type=float,
+                        default=7.0)
+    parser.add_argument("--min-loop-frame-separation",
+                        type=int,
+                        default=150)
+    parser.add_argument("--odo-trans-scale", type=float, default=30.0)
+    parser.add_argument("--odo-yaw-rot-scale", type=float, default=1.0)
+    parser.add_argument("--odo-height-scale", type=float, default=0.12)
+    parser.add_argument("--no-loop-closure", action="store_true")
+    parser.add_argument("--no-visualizations", action="store_true")
+    return parser
 
 
 def main():
-    image_path = "/Users/zhejuncui/Documents/python/NeuroSLAM_python/mydata"  # opencv 读取不能有中文路径
-    image_source_list = load_image(image_path)
-    driver = neuroSLAM.neuroSLAM(image_source_list)
-    odos = []
-    exps = []
+    args = build_parser().parse_args()
 
-    n_steps = 59
-    ########################################################################
-    for i in range(n_steps):
-        print("正在处理第" + str(i + 1) + "帧图像......")
-        # do a time step of the simulation
-        driver.evolve()
+    repo_root = Path(__file__).resolve().parent
+    dataset_dir = repo_root / DATASET_PRESETS[args.dataset_preset]
+    if not dataset_dir.exists():
+        raise FileNotFoundError(f"dataset not found: {dataset_dir}")
 
-        # query some values for plotting
-        im = driver.current_image
-        emap = driver.experience_map
-        gc_max = driver.current_grid_cell
-        hdc_max = driver.current_hdc_cell
+    image_source_list = load_images(dataset_dir, args.max_frames)
+    if not image_source_list:
+        raise ValueError(f"no images found in {dataset_dir}")
 
-        odo = driver.current_odo
-        odos.append([odo[0], odo[1], odo[2]])
+    config = neuroSLAM.SLAMConfig(
+        dataset_preset=args.dataset_preset,
+        max_frames=args.max_frames,
+        enable_loop_closure=not args.no_loop_closure,
+        loop_check_interval=args.loop_check_interval,
+        recent_exclusion=args.recent_exclusion,
+        top_k_candidates=args.top_k_candidates,
+        enable_visualizations=not args.no_visualizations,
+        save_dir=args.save_dir,
+        keyframe_match_threshold=args.keyframe_match_threshold,
+        loop_match_threshold=args.loop_match_threshold,
+        min_keyframe_translation=args.min_keyframe_translation,
+        min_keyframe_height=args.min_keyframe_height,
+        keyframe_motion_multiplier=args.keyframe_motion_multiplier,
+        keyframe_yaw_deg_threshold=args.keyframe_yaw_deg_threshold,
+        min_loop_frame_separation=args.min_loop_frame_separation,
+        odo_trans_scale=args.odo_trans_scale,
+        odo_yaw_rot_scale=args.odo_yaw_rot_scale,
+        odo_height_scale=args.odo_height_scale,
+    )
 
-        # current_exp = driver.current_exp
-        # exp = [current_exp.x_exp, current_exp.y_exp, current_exp.z_exp]
-        # exps.append(exp)
+    driver = neuroSLAM.neuroSLAM(image_source_list, config)
+    try:
+        while driver.has_next_frame():
+            driver.evolve()
+    finally:
+        driver.close()
 
-    for i in range(len(emap.exps)):
-        exp = [emap.exps[i].x_exp, emap.exps[i].y_exp, emap.exps[i].z_exp]
-        exps.append(exp)
-
-    fig = plt.figure(figsize=(14, 14), dpi=100)
-    ax1 = fig.add_subplot(121, projection='3d')
-    odos = np.array(odos)
-    np.savetxt("./datasets/odo_map.txt", odos)
-    x1 = odos[:, 0]
-    y1 = odos[:, 1]
-    z1 = odos[:, 2]
-    ax1.scatter(x1, y1, z1)
-    plt.title('Odometry')
-
-    ax2 = fig.add_subplot(122, projection='3d')
-    exps = np.array(exps)
-    np.savetxt("./datasets/exp_map.txt", exps)
-    x2 = exps[:, 0]
-    y2 = exps[:, 1]
-    z2 = exps[:, 2]
-    ax2.scatter(x2, y2, z2)
-    plt.title('Experience Map')
-    plt.show()
+    print(f"run_dir={driver.run_dir}")
+    print(f"frames_processed={driver.time_step}")
+    print(f"keyframes={len(driver.view_templates.templates)}")
+    print(f"experiences={len(driver.experience_map.exps)}")
+    if driver.frame_times:
+        print(f"mean_frame_time_sec={sum(driver.frame_times)/len(driver.frame_times):.6f}")
 
 
 if __name__ == "__main__":

@@ -1,351 +1,181 @@
-import numpy as np
+from __future__ import annotations
+
 import math
 
-from scipy.signal import convolve
+import numpy as np
 from scipy.signal import fftconvolve
-
-global VT
 
 
 class GridCellsNetwork:
-    """模拟网格细胞的活动"""
 
-    # ***********************************************************
-    # 定义基本参数
     def __init__(self, **kwargs):
-
-        # 网格细胞维度
         self.GC_X_DIM = kwargs.pop("GC_X_DIM", 36)
         self.GC_Y_DIM = kwargs.pop("GC_Y_DIM", 36)
         self.GC_Z_DIM = kwargs.pop("GC_Z_DIM", 36)
 
-        # 局部兴奋权重矩阵的维度
         self.GC_EXCIT_X_DIM = kwargs.pop("GC_EXCIT_X_DIM", 7)
         self.GC_EXCIT_Y_DIM = kwargs.pop("GC_EXCIT_Y_DIM", 7)
         self.GC_EXCIT_Z_DIM = kwargs.pop("GC_EXCIT_Z_DIM", 7)
-
-        # 局部抑制权重矩阵的维度
         self.GC_INHIB_X_DIM = kwargs.pop("GC_INHIB_X_DIM", 5)
         self.GC_INHIB_Y_DIM = kwargs.pop("GC_INHIB_Y_DIM", 5)
         self.GC_INHIB_Z_DIM = kwargs.pop("GC_INHIB_Z_DIM", 5)
 
-        # 全局抑制的值
         self.GC_GLOBAL_INHIB = kwargs.pop("GC_GLOBAL_INHIB", 0.0002)
-
-        # 当模板匹配时，注入的能量
         self.GC_VT_INJECT_ENERGY = kwargs.pop("GC_VT_INJECT_ENERGY", 0.1)
 
-        # 方差
         self.GC_EXCIT_X_VAR = kwargs.pop("GC_EXCIT_X_VAR", 1.5)
         self.GC_EXCIT_Y_VAR = kwargs.pop("GC_EXCIT_Y_VAR", 2.5)
         self.GC_EXCIT_Z_VAR = kwargs.pop("GC_EXCIT_Z_VAR", 1.5)
+        self.GC_INHIB_X_VAR = kwargs.pop("GC_INHIB_X_VAR", 2.0)
+        self.GC_INHIB_Y_VAR = kwargs.pop("GC_INHIB_Y_VAR", 2.0)
+        self.GC_INHIB_Z_VAR = kwargs.pop("GC_INHIB_Z_VAR", 2.0)
 
-        self.GC_INHIB_X_VAR = kwargs.pop("GC_INHIB_X_VAR", 2)
-        self.GC_INHIB_Y_VAR = kwargs.pop("GC_INHIB_Y_VAR", 2)
-        self.GC_INHIB_Z_VAR = kwargs.pop("GC_INHIB_Z_VAR", 2)
-
-        self.GC_HORI_TRANS_V_SCALE = kwargs.pop("GC_HORI_TRANS_V_SCALE", 1)
-        """scale of horizontal translational velocity"""
-
-        self.GC_VERT_TRANS_V_SCALE = kwargs.pop("GC_VERT_TRANS_V_SCALE", 0.3)
-        """The scale of vertical translational velocity"""
-
-        # 活动包大小
         self.GC_PACKET_SIZE = kwargs.pop("GC_PACKET_SIZE", 4)
-        """描述激活区域的大小"""
-
-        self.GC_EXCIT_X_DIM_HALF = math.floor(self.GC_EXCIT_X_DIM / 2)
-        #floor向下取整，将数据除以二是为了计算影响，这样就会影响以自身为中心点左右各一半的细胞
-        self.GC_EXCIT_Y_DIM_HALF = math.floor(self.GC_EXCIT_Y_DIM / 2)
-        self.GC_EXCIT_Z_DIM_HALF = math.floor(self.GC_EXCIT_Z_DIM / 2)
-        #计算 局部兴奋权重矩阵
-
-        self.GC_INHIB_X_DIM_HALF = math.floor(self.GC_INHIB_X_DIM / 2)
-        self.GC_INHIB_Y_DIM_HALF = math.floor(self.GC_INHIB_Y_DIM / 2)
-        self.GC_INHIB_Z_DIM_HALF = math.floor(self.GC_INHIB_Z_DIM / 2)
-
-        self.GC_EXCIT_X_WRAP = list(range(self.GC_X_DIM - self.GC_EXCIT_X_DIM_HALF, self.GC_X_DIM)) + \
-                               list(range(0, self.GC_X_DIM)) + list(range(0, self.GC_EXCIT_X_DIM_HALF))
-        """定义环状包裹，保证兴奋可以循环"""
-        self.GC_EXCIT_Y_WRAP = list(range(self.GC_Y_DIM - self.GC_EXCIT_Y_DIM_HALF, self.GC_Y_DIM)) + \
-                               list(range(0, self.GC_Y_DIM)) + list(range(0, self.GC_EXCIT_Y_DIM_HALF))
-        self.GC_EXCIT_Z_WRAP = list(range(self.GC_Z_DIM - self.GC_EXCIT_Z_DIM_HALF, self.GC_Z_DIM)) + \
-                               list(range(0, self.GC_Z_DIM)) + list(range(0, self.GC_EXCIT_Z_DIM_HALF))
-        """兴奋的环绕边界"""
-
-        self.GC_INHIB_X_WRAP = list(range(self.GC_X_DIM - self.GC_INHIB_X_DIM_HALF, self.GC_X_DIM)) + \
-                               list(range(0, self.GC_X_DIM)) + list(range(0, self.GC_INHIB_X_DIM_HALF))
-        self.GC_INHIB_Y_WRAP = list(range(self.GC_Y_DIM - self.GC_INHIB_Y_DIM_HALF, self.GC_Y_DIM)) + \
-                               list(range(0, self.GC_Y_DIM)) + list(range(0, self.GC_INHIB_Y_DIM_HALF))
-        self.GC_INHIB_Z_WRAP = list(range(self.GC_Z_DIM - self.GC_INHIB_Z_DIM_HALF, self.GC_Z_DIM)) + \
-                               list(range(0, self.GC_Z_DIM)) + list(range(0, self.GC_INHIB_Z_DIM_HALF))
-        """抑制的环绕边界"""
-
-        # 每个细胞表示的角度
         self.GC_X_TH_SIZE = 2 * np.pi / self.GC_X_DIM
         self.GC_Y_TH_SIZE = 2 * np.pi / self.GC_Y_DIM
-        self.GC_Z_TH_SIZE = 2 * np.pi / self.GC_Y_DIM
-        """细胞表示的角度"""
+        self.GC_Z_TH_SIZE = 2 * np.pi / self.GC_Z_DIM
 
         self.GC_X_SUM_SIN_LOOKUP = np.sin(
             np.arange(1, self.GC_X_DIM + 1) * self.GC_X_TH_SIZE)
-        #查找表（lookup table），可以非常高效地在后续计算中快速查询对应位置的正弦值，而不需要在每次计算时都重新进行三角函数计算
         self.GC_X_SUM_COS_LOOKUP = np.cos(
             np.arange(1, self.GC_X_DIM + 1) * self.GC_X_TH_SIZE)
-
         self.GC_Y_SUM_SIN_LOOKUP = np.sin(
             np.arange(1, self.GC_Y_DIM + 1) * self.GC_Y_TH_SIZE)
         self.GC_Y_SUM_COS_LOOKUP = np.cos(
             np.arange(1, self.GC_Y_DIM + 1) * self.GC_Y_TH_SIZE)
-
         self.GC_Z_SUM_SIN_LOOKUP = np.sin(
             np.arange(1, self.GC_Z_DIM + 1) * self.GC_Z_TH_SIZE)
         self.GC_Z_SUM_COS_LOOKUP = np.cos(
             np.arange(1, self.GC_Z_DIM + 1) * self.GC_Z_TH_SIZE)
 
-        # The wrap for finding maximum activity packet
-        self.GC_MAX_X_WRAP = list(range(self.GC_X_DIM - self.GC_PACKET_SIZE, self.GC_X_DIM)) + \
-                             list(range(0, self.GC_X_DIM)) + list(range(0, self.GC_PACKET_SIZE))
-        self.GC_MAX_Y_WRAP = list(range(self.GC_Y_DIM - self.GC_PACKET_SIZE, self.GC_Y_DIM)) + \
-                             list(range(0, self.GC_Y_DIM)) + list(range(0, self.GC_PACKET_SIZE))
-        self.GC_MAX_Z_WRAP = list(range(self.GC_Y_DIM - self.GC_PACKET_SIZE, self.GC_Y_DIM)) + \
-                             list(range(0, self.GC_Y_DIM)) + list(range(0, self.GC_PACKET_SIZE))
-        """最大活动包的环绕索引 """
+        self.GC_MAX_X_WRAP = list(range(self.GC_X_DIM - self.GC_PACKET_SIZE,
+                                        self.GC_X_DIM)) + list(
+                                            range(0, self.GC_X_DIM)) + list(
+                                                range(0, self.GC_PACKET_SIZE))
+        self.GC_MAX_Y_WRAP = list(range(self.GC_Y_DIM - self.GC_PACKET_SIZE,
+                                        self.GC_Y_DIM)) + list(
+                                            range(0, self.GC_Y_DIM)) + list(
+                                                range(0, self.GC_PACKET_SIZE))
+        self.GC_MAX_Z_WRAP = list(range(self.GC_Z_DIM - self.GC_PACKET_SIZE,
+                                        self.GC_Z_DIM)) + list(
+                                            range(0, self.GC_Z_DIM)) + list(
+                                                range(0, self.GC_PACKET_SIZE))
 
-        # 兴奋矩阵权重和抑制矩阵权重
         self.GC_EXCIT_WEIGHT = self.create_gc_weights(
             self.GC_EXCIT_X_DIM, self.GC_EXCIT_Y_DIM, self.GC_EXCIT_Z_DIM,
             self.GC_EXCIT_X_VAR, self.GC_EXCIT_Y_VAR, self.GC_EXCIT_Z_VAR)
         self.GC_INHIB_WEIGHT = self.create_gc_weights(
             self.GC_INHIB_X_DIM, self.GC_INHIB_Y_DIM, self.GC_INHIB_Z_DIM,
-            self.GC_INHIB_X_VAR, self.GC_INHIB_X_VAR, self.GC_INHIB_Z_VAR)
+            self.GC_INHIB_X_VAR, self.GC_INHIB_Y_VAR, self.GC_INHIB_Z_VAR)
 
         self.GRIDCELLS = np.zeros(
-            (self.GC_X_DIM, self.GC_Y_DIM, self.GC_Z_DIM))
-        gcX, gcY, gcZ = self.get_gc_initial_pos()  # 设置初始值
-        self.GRIDCELLS[gcX, gcY, gcZ] = 1
-
-        self.MAX_ACTIVE_XYZ_PATH = [gcX, gcY, gcZ]
-
-        # 预计算常用值
-        self.yaw_rads = np.linspace(0,
-                                    2 * np.pi,
-                                    self.GC_Z_DIM,
-                                    dtype=np.float32)
-        self.cos_cache = np.cos(self.yaw_rads)
-        self.sin_cache = np.sin(self.yaw_rads)
-
-    # ***********************************************************
+            (self.GC_X_DIM, self.GC_Y_DIM, self.GC_Z_DIM), dtype=np.float32)
+        gc_x, gc_y, gc_z = self.get_gc_initial_pos()
+        self.GRIDCELLS[gc_x, gc_y, gc_z] = 1.0
+        self.MAX_ACTIVE_XYZ_PATH = [gc_x, gc_y, gc_z]
 
     def get_gc_initial_pos(self):
-        """set the initial position in the grid cell network"""
-
-        gcX = math.floor(self.GC_X_DIM / 2)
-        gcY = math.floor(self.GC_Y_DIM / 2)
-        gcZ = math.floor(self.GC_Z_DIM / 2)
-
-        return gcX, gcY, gcZ
-
-    # **********************************************************
+        return self.GC_X_DIM // 2, self.GC_Y_DIM // 2, self.GC_Z_DIM // 2
 
     def create_gc_weights(self, xDim, yDim, zDim, xVar, yVar, zVar):
-        """创建权重矩阵"""
         x = np.arange(xDim) - math.floor(xDim / 2)
         y = np.arange(yDim) - math.floor(yDim / 2)
         z = np.arange(zDim) - math.floor(zDim / 2)
-
-        X, Y, Z = np.meshgrid(x, y, z, indexing='ij')
-        weight = (1.0 / (xVar * np.sqrt(2 * np.pi)) *
-                  np.exp(-X**2 / (2 * xVar**2)) * 1.0 /
-                  (yVar * np.sqrt(2 * np.pi)) * np.exp(-Y**2 / (2 * yVar**2)) *
-                  1.0 / (zVar * np.sqrt(2 * np.pi)) * np.exp(-Z**2 /
-                                                             (2 * zVar**2)))
-
+        x_grid, y_grid, z_grid = np.meshgrid(x, y, z, indexing="ij")
+        weight = (
+            np.exp(-(x_grid**2) / (2 * xVar**2)) /
+            (xVar * np.sqrt(2 * np.pi)) *
+            np.exp(-(y_grid**2) / (2 * yVar**2)) /
+            (yVar * np.sqrt(2 * np.pi)) *
+            np.exp(-(z_grid**2) / (2 * zVar**2)) /
+            (zVar * np.sqrt(2 * np.pi)))
         return weight / np.sum(weight)
 
-    # ***********************************************************
+    def _wrap_convolve(self, matrix, kernel):
+        pad_x = kernel.shape[0] // 2
+        pad_y = kernel.shape[1] // 2
+        pad_z = kernel.shape[2] // 2
+        padded = np.pad(matrix, ((pad_x, pad_x), (pad_y, pad_y),
+                                 (pad_z, pad_z)),
+                        mode="wrap")
+        convolved = fftconvolve(padded, kernel, mode="same")
+        return convolved[pad_x:pad_x + self.GC_X_DIM, pad_y:pad_y +
+                         self.GC_Y_DIM, pad_z:pad_z + self.GC_Z_DIM]
 
     def get_gc_xyz(self):
-        """得到网格细胞位置"""
-
-        # Find the max activated cell
-        (x, y, z) = np.unravel_index(self.GRIDCELLS.argmax(),
-                                     self.GRIDCELLS.shape)  # 返回最大值所在的下标
-
-        # Take the max activated cell +- AVG_CELL in 3D space
+        x, y, z = np.unravel_index(self.GRIDCELLS.argmax(),
+                                   self.GRIDCELLS.shape)
         x_range = self.GC_MAX_X_WRAP[x:x + self.GC_PACKET_SIZE * 2 + 1]
         y_range = self.GC_MAX_Y_WRAP[y:y + self.GC_PACKET_SIZE * 2 + 1]
         z_range = self.GC_MAX_Z_WRAP[z:z + self.GC_PACKET_SIZE * 2 + 1]
 
-        # Create a temporary grid of the same size as the original grid (subgrid of GC)
-        tempGridcells = self.GRIDCELLS[np.ix_(x_range, y_range, z_range)]
+        temp = self.GRIDCELLS[np.ix_(x_range, y_range, z_range)]
+        x_sum = np.sum(temp, axis=(1, 2))
+        y_sum = np.sum(temp, axis=(0, 2))
+        z_sum = np.sum(temp, axis=(0, 1))
 
-        # Sum along each axis, reducing the grid to 1D
-        x_sum = np.sum(
-            tempGridcells,
-            axis=(1, 2))  # Sum over y and z axes (shape will be (x_dim,))
-        y_sum = np.sum(
-            tempGridcells,
-            axis=(0, 2))  # Sum over x and z axes (shape will be (y_dim,))
-        z_sum = np.sum(
-            tempGridcells,
-            axis=(0, 1))  # Sum over x and y axes (shape will be (z_dim,))
+        x_value = np.mod(
+            np.arctan2(np.sum(self.GC_X_SUM_SIN_LOOKUP[x_range] * x_sum),
+                       np.sum(self.GC_X_SUM_COS_LOOKUP[x_range] * x_sum)) /
+            self.GC_X_TH_SIZE, self.GC_X_DIM)
+        y_value = np.mod(
+            np.arctan2(np.sum(self.GC_Y_SUM_SIN_LOOKUP[y_range] * y_sum),
+                       np.sum(self.GC_Y_SUM_COS_LOOKUP[y_range] * y_sum)) /
+            self.GC_Y_TH_SIZE, self.GC_Y_DIM)
+        z_value = np.mod(
+            np.arctan2(np.sum(self.GC_Z_SUM_SIN_LOOKUP[z_range] * z_sum),
+                       np.sum(self.GC_Z_SUM_COS_LOOKUP[z_range] * z_sum)) /
+            self.GC_Z_TH_SIZE, self.GC_Z_DIM)
 
-        # Ensure proper broadcasting by adding a new axis to the summed array
-        x_sum = x_sum[:, np.newaxis]  # Shape (x_dim, 1)
-        y_sum = y_sum[:, np.newaxis]  # Shape (y_dim, 1)
-        z_sum = z_sum[:, np.newaxis]  # Shape (z_dim, 1)
+        return x_value, y_value, z_value
 
-        # Calculate the weighted sum using lookup tables
-        xSumSin = np.sum(self.GC_X_SUM_SIN_LOOKUP * x_sum)
-        xSumCos = np.sum(self.GC_X_SUM_COS_LOOKUP * x_sum)
+    def gc_iteration(self, ododelta, loop_match=None):
+        trans_v, yaw_rot_v, height_v = ododelta
 
-        ySumSin = np.sum(self.GC_Y_SUM_SIN_LOOKUP * y_sum)
-        ySumCos = np.sum(self.GC_Y_SUM_COS_LOOKUP * y_sum)
+        if loop_match is not None and loop_match.matched:
+            act_x = int(
+                np.clip(round(loop_match.gc_xyz[0]), 0, self.GC_X_DIM - 1))
+            act_y = int(
+                np.clip(round(loop_match.gc_xyz[1]), 0, self.GC_Y_DIM - 1))
+            act_z = int(
+                np.clip(round(loop_match.gc_xyz[2]), 0, self.GC_Z_DIM - 1))
+            self.GRIDCELLS[act_x, act_y, act_z] += self.GC_VT_INJECT_ENERGY
 
-        zSumSin = np.sum(self.GC_Z_SUM_SIN_LOOKUP * z_sum)
-        zSumCos = np.sum(self.GC_Z_SUM_COS_LOOKUP * z_sum)
+        self.GRIDCELLS = self._wrap_convolve(self.GRIDCELLS,
+                                             self.GC_EXCIT_WEIGHT)
+        self.GRIDCELLS -= self._wrap_convolve(self.GRIDCELLS,
+                                              self.GC_INHIB_WEIGHT)
 
-        # Calculate the final grid cell positions
-        gcX = np.mod(
-            np.arctan2(xSumSin, xSumCos) / self.GC_X_TH_SIZE, self.GC_X_DIM)
-        gcY = np.mod(
-            np.arctan2(ySumSin, ySumCos) / self.GC_Y_TH_SIZE, self.GC_Y_DIM)
-        gcZ = np.mod(
-            np.arctan2(zSumSin, zSumCos) / self.GC_Z_TH_SIZE, self.GC_Z_DIM)
+        self.GRIDCELLS[self.GRIDCELLS < self.GC_GLOBAL_INHIB] = 0.0
+        mask = self.GRIDCELLS >= self.GC_GLOBAL_INHIB
+        self.GRIDCELLS[mask] -= self.GC_GLOBAL_INHIB
 
-        return gcX, gcY, gcZ
+        total = float(np.sum(self.GRIDCELLS))
+        if total > 0:
+            self.GRIDCELLS /= total
 
-    # ***********************************************************
-    # 更新迭代
-    # ***********************************************************
-    # 更新迭代
-    def gc_iteration(self, ododelta, v_temp):
-        """迭代坐标"""
+        if trans_v != 0:
+            for z_index in range(self.GC_Z_DIM):
+                angle = z_index * self.GC_Z_TH_SIZE + yaw_rot_v
+                shift_x = trans_v * math.cos(angle)
+                shift_y = trans_v * math.sin(angle)
+                plane = self.GRIDCELLS[:, :, z_index]
+                plane = self._fractional_roll(plane, shift_x, axis=0)
+                plane = self._fractional_roll(plane, shift_y, axis=1)
+                self.GRIDCELLS[:, :, z_index] = plane
 
-        transV = ododelta[0]  
-        yawRotV = ododelta[1]
-        heightV = ododelta[2]
-
-        # 注入能量
-        if (v_temp.first != True):
-            actX = min(max(round(v_temp.x_pc), 1), self.GC_X_DIM)
-            actY = min(max(round(v_temp.y_pc), 1), self.GC_Y_DIM)
-            actZ = min(max(round(v_temp.z_pc), 1), self.GC_Z_DIM)
-
-            energy = self.GC_VT_INJECT_ENERGY * 1.0 / 30.0 * \
-                     (30.0 - np.exp(1.2 * v_temp.decay))
-            if energy > 0:
-                self.GRIDCELLS[actX, actY, actZ] += energy
-
-        # 局部兴奋
-        # local excitation GC_local_excitation = GC elements * GC weights
-        gridcell_local_excit_new = np.zeros(
-            (self.GC_X_DIM, self.GC_X_DIM, self.GC_Z_DIM))
-
-
-
-        for x in range(0, self.GC_X_DIM):
-            for y in range(0, self.GC_Y_DIM):
-                for z in range(0, self.GC_Z_DIM):
-                    if self.GRIDCELLS[x, y, z] != 0:
-                        gridcell_local_excit_new[np.ix_(self.GC_EXCIT_X_WRAP[x:x + self.GC_EXCIT_X_DIM],
-                                                        self.GC_EXCIT_Y_WRAP[y:y + self.GC_EXCIT_Y_DIM],
-                                                        self.GC_EXCIT_Z_WRAP[z:z + self.GC_EXCIT_Z_DIM])] += \
-                            self.GRIDCELLS[x, y, z] * self.GC_EXCIT_WEIGHT
-
-        self.GRIDCELLS = gridcell_local_excit_new
-
-        # 局部抑制
-        # local inhibition - GC_li = GC_le - GC_le elements * GC weights
-        gridcell_local_inhib_new = np.zeros(
-            (self.GC_X_DIM, self.GC_X_DIM, self.GC_Z_DIM))
-
-        for x in range(0, self.GC_X_DIM):
-            for y in range(0, self.GC_Y_DIM):
-                for z in range(0, self.GC_Z_DIM):
-                    if self.GRIDCELLS[x, y, z] != 0:
-                        gridcell_local_inhib_new[np.ix_(self.GC_INHIB_X_WRAP[x:x + self.GC_INHIB_X_DIM],
-                                                        self.GC_INHIB_Y_WRAP[y:y + self.GC_INHIB_Y_DIM],
-                                                        self.GC_INHIB_Z_WRAP[z:z + self.GC_INHIB_Z_DIM])] -= \
-                            self.GRIDCELLS[x, y, z] * self.GC_INHIB_WEIGHT
-
-        self.GRIDCELLS -= gridcell_local_inhib_new
-
-        # 全局抑制
-        # global inhibition - gc_gi = GC_lielements - inhibition
-        self.GRIDCELLS[self.GRIDCELLS < self.GC_GLOBAL_INHIB] = 0
-        self.GRIDCELLS[self.GRIDCELLS >=
-                       self.GC_GLOBAL_INHIB] -= self.GC_GLOBAL_INHIB
-
-        # 正则化
-        total = np.sum(self.GRIDCELLS)
-        self.GRIDCELLS /= total
-
-        # 路径积分
-        for z in range(0, self.GC_Z_DIM):
-
-            curYawThetaInRadian = float(z - 1) * (2 * np.pi / 36)  
-            if curYawThetaInRadian == 0:
-                self.GRIDCELLS[:, :, z] = self.GRIDCELLS[:, :, z] * (1.0 - transV) + \
-                                          np.roll(self.GRIDCELLS[:, :, z], 1, 1) * transV
-            elif curYawThetaInRadian == np.pi / 2:
-                self.GRIDCELLS[:, :, z] = self.GRIDCELLS[:, :, z] * (1.0 - transV) + \
-                                          np.roll(self.GRIDCELLS[:, :, z], 1, 0) * transV
-            elif curYawThetaInRadian == np.pi:
-                self.GRIDCELLS[:, :, z] = self.GRIDCELLS[:, :, z] * (1.0 - transV) + \
-                                          np.roll(self.GRIDCELLS[:, :, z], -1, 1) * transV
-            elif curYawThetaInRadian == 3 * np.pi / 2:
-                self.GRIDCELLS[:, :, z] = self.GRIDCELLS[:, :, z] * (1.0 - transV) + \
-                                          np.roll(self.GRIDCELLS[:, :, z], -1, 0) * transV
-            else:
-                gcInZPlane90 = np.rot90(
-                    self.GRIDCELLS[:, :, z],
-                    math.floor(curYawThetaInRadian * 2 / np.pi))
-
-                dir90 = curYawThetaInRadian - math.floor(
-                    curYawThetaInRadian * 2 / np.pi) * np.pi / 2
-
-                gcInZPlaneNew = np.zeros(
-                    (self.GC_X_DIM + 2, self.GC_Y_DIM + 2))
-                gcInZPlaneNew[1:-1, 1:-1] = gcInZPlane90
-
-                weight_sw = (transV**2) * np.cos(dir90) * np.sin(dir90)
-                weight_se = transV * np.sin(dir90) - (
-                    transV**2) * np.cos(dir90) * np.sin(dir90)
-                weight_nw = transV * np.cos(dir90) - (
-                    transV**2) * np.cos(dir90) * np.sin(dir90)
-                weight_ne = 1.0 - weight_sw - weight_se - weight_nw
-
-                gcInZPlaneNew = gcInZPlaneNew * weight_ne + np.roll(gcInZPlaneNew, 1, 1) * weight_nw + \
-                                np.roll(gcInZPlaneNew, 1, 0) * weight_se + np.roll(np.roll(gcInZPlaneNew, 1, 1), 1,
-                                                                                   0) * weight_sw
-
-                gcInZPlane90 = gcInZPlaneNew[1:-1, 1:-1]
-                gcInZPlane90[1:,
-                             0] = gcInZPlane90[1:, 0] + gcInZPlaneNew[2:-1, -1]
-                gcInZPlane90[0, 1:] = gcInZPlane90[0, 1:] + gcInZPlaneNew[-1,
-                                                                          2:-1]
-                gcInZPlane90[0, 0] = gcInZPlane90[0, 0] + gcInZPlaneNew[-1, -1]
-
-                self.GRIDCELLS[:, :, z] = np.rot90(
-                    gcInZPlane90,
-                    4 - math.floor(curYawThetaInRadian * 2 / np.pi))
-
-        if heightV != 0:
-            weight = np.mod(abs(heightV) / self.GC_Z_TH_SIZE, 1)
-            if weight == 0:
-                weight = 1.0
-
-            shift1 = int(
-                np.sign(heightV) * math.floor(
-                    np.mod(abs(heightV) / self.GC_Z_TH_SIZE, self.GC_Z_DIM)))
-            shift2 = int(
-                np.sign(heightV) * math.ceil(
-                    np.mod(abs(heightV) / self.GC_Z_TH_SIZE, self.GC_Z_DIM)))
-            self.GRIDCELLS = np.roll(self.GRIDCELLS, shift1, axis=2) * (1.0 - weight) + \
-                             np.roll(self.GRIDCELLS, shift2, axis=2) * weight
+        if height_v != 0:
+            self.GRIDCELLS = self._fractional_roll(
+                self.GRIDCELLS, height_v / self.GC_Z_TH_SIZE, axis=2)
 
         self.MAX_ACTIVE_XYZ_PATH = self.get_gc_xyz()
-
         return self.MAX_ACTIVE_XYZ_PATH
+
+    def _fractional_roll(self, matrix, shift, axis):
+        whole = int(np.floor(shift))
+        frac = shift - whole
+        if frac == 0:
+            return np.roll(matrix, whole, axis=axis)
+        rolled_a = np.roll(matrix, whole, axis=axis)
+        rolled_b = np.roll(matrix, whole + 1, axis=axis)
+        return rolled_a * (1.0 - frac) + rolled_b * frac

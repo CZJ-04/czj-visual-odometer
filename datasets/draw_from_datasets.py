@@ -6,9 +6,11 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib import cm
+from pathlib import Path
 
-exps = np.loadtxt(r"D:\Python\NeuroSLAM\NeuroSLAM_python\datasets\exp_map.txt")
-odos = np.loadtxt(r"D:\Python\NeuroSLAM\NeuroSLAM_python\datasets\odo_map.txt")
+base_dir = Path(__file__).resolve().parent
+exps = np.loadtxt(base_dir / "exp_map00.txt")
+odos = np.loadtxt(base_dir / "odo_map00.txt")
 
 fig = plt.figure(figsize=(14, 14), dpi=100)
 
@@ -73,4 +75,22 @@ sm.set_array([])
 plt.colorbar(sm, ax=ax1, label='Trajectory Progress')
 plt.colorbar(sm, ax=ax2, label='Trajectory Progress')
 
+plt.show()
+
+plt.figure(figsize=(12, 5), dpi=100)
+plt.subplot(121)
+plt.plot(odos[:, 0], odos[:, 1], label='Odometry')
+plt.plot(exps[:, 0], exps[:, 1], label='Experience')
+plt.gca().set_aspect('equal', adjustable='box')
+plt.grid(True, alpha=0.3)
+plt.legend()
+plt.title('XY Trajectory')
+
+plt.subplot(122)
+plt.plot(odos[:, 2], label='Odometry Z')
+plt.plot(exps[:, 2], label='Experience Z')
+plt.grid(True, alpha=0.3)
+plt.legend()
+plt.title('Z Evolution')
+plt.tight_layout()
 plt.show()
